@@ -16,7 +16,7 @@ jobs:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
       VPS_PORT: ${{ secrets.VPS_PORT }}
-      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      SSHPASS: ${{ secrets.SSHPASS }}
 
     steps:
       - name: Check SSH access and Docker availability
