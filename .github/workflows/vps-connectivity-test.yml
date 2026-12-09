@@ -1,4 +1,4 @@
-name: VPS connectivity test
+name: YGG Phase 1 deployment
 
 on:
   workflow_dispatch:
@@ -34,25 +34,62 @@ jobs:
             -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=accept-new \
             "$VPS_USER@$VPS_HOST" \
-            'echo "=== OS ==="
-             cat /etc/os-release
-             echo "=== CPU cores ==="
-             nproc
-             echo "=== Memory ==="
-             free -h
-             echo "=== Root filesystem ==="
-             df -h /
-             echo "=== Docker ==="
-             docker --version
-             docker compose version
-             echo "=== Running containers ==="
-             docker ps
-             echo "=== Selected listening ports ==="
-             ss -tlnp | awk "NR==1 || /:(22|80|443|3000|8000)[[:space:]]/"
-             echo "=== Firewall ==="
-             if command -v ufw >/dev/null 2>&1; then
-               sudo -n ufw status 2>/dev/null || ufw status || true
-             else
-               echo "ufw is not installed"
+            'set -e
+             if [ -e /opt/ygg ] && [ ! -d /opt/ygg/.git ]; then
+               echo "/opt/ygg exists but is not a Git repository; refusing to replace it."
+               exit 1
              fi
+             if [ ! -d /opt/ygg/.git ]; then
+               sudo git clone https://github.com/aipilotlab/YGG.git /opt/ygg
+               sudo chown -R "$(id -u):$(id -g)" /opt/ygg
+             fi
+             cd /opt/ygg
+             if [ -n "$(git status --porcelain)" ]; then
+               echo "Repository has uncommitted changes; refusing to deploy."
+               exit 1
+             fi
+             git fetch origin develop
+             git checkout develop
+             git merge --ff-only origin/develop
+             test "$(git rev-parse HEAD)" = "$(git rev-parse origin/develop)"
+            
+             if [ ! -f .env ]; then
+               cp .env.example .env
+               DB_SECRET=$(openssl rand -hex 24)
+               ADMIN_SECRET=$(openssl rand -hex 24)
+               sed -i "s/CHANGE_ME_DATABASE_PASSWORD/$DB_SECRET/g" .env
+               sed -i "s/CHANGE_ME_ADMIN_PASSWORD/$ADMIN_SECRET/" .env
+               printf "%s\n" "$ADMIN_SECRET" | sudo tee /root/ygg-admin-password.txt >/dev/null
+               unset DB_SECRET ADMIN_SECRET
+             fi
+             chmod 600 .env
+             sudo chmod 600 /root/ygg-admin-password.txt
+             sed -i "s/^FRONTEND_PORT=.*/FRONTEND_PORT=13000/" .env
+             sed -i "s/^BACKEND_PORT=.*/BACKEND_PORT=18000/" .env
+             sed -i "s|^CORS_ORIGINS=.*|CORS_ORIGINS=http://127.0.0.1:13000|" .env
+             sed -i "s|^NEXT_PUBLIC_API_URL=.*|NEXT_PUBLIC_API_URL=http://127.0.0.1:18000|" .env
+            
+             docker compose up -d --build
+             HEALTHY=0
+             for attempt in $(seq 1 24); do
+               if curl -fsS http://127.0.0.1:18000/api/health >/dev/null; then
+                 HEALTHY=1
+                 break
+               fi
+               sleep 5
+             done
+             if [ "$HEALTHY" -ne 1 ]; then
+               echo "Backend health check failed."
+               docker compose ps
+               exit 1
+             fi
+             echo "Backend health check passed."
+             echo "=== Compose services ==="
+             docker compose ps
+             echo "=== YGG listening ports ==="
+             ss -tlnp | awk "NR==1 || /:(13000|18000)[[:space:]]/"
+             echo "=== Container memory ==="
+             docker stats --no-stream
+             echo "=== Git status ==="
+             git status --short
             '
