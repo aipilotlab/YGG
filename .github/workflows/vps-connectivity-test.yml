@@ -1,4 +1,4 @@
-name: YGG Phase 1 deployment
+name: YGG independent source verification
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  test-vps-connection:
+  verify-source:
     runs-on: ubuntu-latest
 
     env:
@@ -19,7 +19,7 @@ jobs:
       SSHPASS: ${{ secrets.YGG_VPS_PASSWORD }}
 
     steps:
-      - name: Check SSH access and Docker availability
+      - name: Secure workbook and calculate independent totals
         run: |
           if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_PORT" ] || [ -z "$SSHPASS" ]; then
             echo "One or more required VPS secrets are missing."
@@ -34,62 +34,21 @@ jobs:
             -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=accept-new \
             "$VPS_USER@$VPS_HOST" \
-            'set -e
-             if [ -e /opt/ygg ] && [ ! -d /opt/ygg/.git ]; then
-               echo "/opt/ygg exists but is not a Git repository; refusing to replace it."
+            'set -euo pipefail
+             sudo test -f /root/test.xlsx
+             if sudo test -e /root/ygg-private/testdata.xlsx; then
+               echo "Private workbook already exists; refusing to overwrite it."
                exit 1
              fi
-             if [ ! -d /opt/ygg/.git ]; then
-               sudo git clone https://github.com/aipilotlab/YGG.git /opt/ygg
-               sudo chown -R "$(id -u):$(id -g)" /opt/ygg
-             fi
+             sudo mkdir -p /root/ygg-private
+             sudo chmod 700 /root/ygg-private
+             sudo mv /root/test.xlsx /root/ygg-private/testdata.xlsx
+             sudo chmod 600 /root/ygg-private/testdata.xlsx
+             echo "=== Workbook SHA-256 ==="
+             sudo sha256sum /root/ygg-private/testdata.xlsx
+             printf "%s" "aW1wb3J0IGpzb24KZnJvbSBkZWNpbWFsIGltcG9ydCBEZWNpbWFsCgppbXBvcnQgcGFuZGFzIGFzIHBkCgpFWFBFQ1RFRCA9IFsKICAgICJBZ2VuY2llcyBDb3VudHJ5IiwgIkFnZW5jeUlEIiwgIkFnZW5jeSIsICJDcmVhdGVEYXRlIiwgIlN0YXR1cyIsCiAgICAiRW5kU3VwcGxpZXJHcm91cE5hbWUiLCAiQ29tcGFueSIsICJCdXNpbmVzcyBOYXR1cmUgR3JvdXAiLCAiQm9va2luZ3NJRCIsCiAgICAiU3VwcGxpZXIiLCAiQWdlbmN5IENpdHkiLCAiU2FsZXNNYW5hZ2VyIiwgIlBheCBOYXRpb25hbGl0eSIsCiAgICAiRW5kU3VwcGxpZXJDbGFzc2lmaWNhdGlvbiIsICJIb3RlbF9Db3VudHJ5IiwgIkhvdGVsIENpdHkiLCAiSG90ZWwgSUQiLAogICAgIkhvdGVsIE5hbWUiLCAiU3RhcnMiLCAiUHJldmlvdXMgVHVybm92ZXIiLCAiQ3VycmVudCBUdXJub3ZlciIsCiAgICAiUHJldmlvdXMgUmV2ZW51ZSIsICJDdXJyZW50IFJldmVudWUiLCAiUHJldmlvdXMgJSBDWEwiLCAiQ3VycmVudCAlIENYTCIsCiAgICAiUHJldmlvdXMgUm9vbU5pZ2h0IiwgIkN1cnJlbnQgUm9vbU5pZ2h0IiwgIlByZXZpb3VzIE1VIiwgIkN1cnJlbnQgTVUiLApdCkZJTkFOQ0lBTCA9IFsKICAgICJQcmV2aW91cyBUdXJub3ZlciIsICJDdXJyZW50IFR1cm5vdmVyIiwgIlByZXZpb3VzIFJldmVudWUiLAogICAgIkN1cnJlbnQgUmV2ZW51ZSIsICJQcmV2aW91cyBSb29tTmlnaHQiLCAiQ3VycmVudCBSb29tTmlnaHQiLApdCgpkZWYgZGVjaW1hbF9zdW0oc2VyaWVzKToKICAgIHJldHVybiBzdW0oKERlY2ltYWwoc3RyKHZhbHVlKSkgZm9yIHZhbHVlIGluIHNlcmllcyBpZiBwZC5ub3RuYSh2YWx1ZSkpLCBEZWNpbWFsKDApKQoKZGVmIG1vbmV5KHZhbHVlKToKICAgIHJldHVybiBmInt2YWx1ZTouMmZ9IgoKZGYgPSBwZC5yZWFkX2V4Y2VsKCIvZGF0YS90ZXN0ZGF0YS54bHN4Iiwgc2hlZXRfbmFtZT0wLCBlbmdpbmU9Im9wZW5weXhsIikKaWRfdGV4dCA9IGRmWyJCb29raW5nc0lEIl0uYXN0eXBlKCJzdHJpbmciKS5zdHIuc3RyaXAoKQpoYXNfaWQgPSBpZF90ZXh0Lm5vdG5hKCkgJiBpZF90ZXh0Lm5lKCIiKQppZHMgPSBpZF90ZXh0W2hhc19pZF0KZGF0ZXMgPSBwZC50b19kYXRldGltZShkZlsiQ3JlYXRlRGF0ZSJdLCBkYXlmaXJzdD1UcnVlLCBlcnJvcnM9ImNvZXJjZSIpCnByZXZpb3VzX3JldmVudWUgPSBwZC50b19udW1lcmljKGRmWyJQcmV2aW91cyBSZXZlbnVlIl0sIGVycm9ycz0iY29lcmNlIikKbmVnYXRpdmUgPSBwcmV2aW91c19yZXZlbnVlIDwgMApyZXBvcnQgPSB7CiAgICAidG90YWxfZGF0YV9yb3dzIjogaW50KGxlbihkZikpLAogICAgInJvd3Nfd2l0aF9ib29raW5nc19pZCI6IGludChoYXNfaWQuc3VtKCkpLAogICAgInJvd3Nfd2l0aG91dF9ib29raW5nc19pZCI6IGludCgofmhhc19pZCkuc3VtKCkpLAogICAgImRpc3RpbmN0X2Jvb2tpbmdzX2lkIjogaW50KGlkcy5udW5pcXVlKCkpLAogICAgImR1cGxpY2F0ZV9ib29raW5nc19pZF92YWx1ZXMiOiBpbnQoaWRzW2lkcy5kdXBsaWNhdGVkKGtlZXA9RmFsc2UpXS5udW5pcXVlKCkpLAogICAgImR1cGxpY2F0ZV9ib29raW5nc19pZF9leHRyYV9yb3dzIjogaW50KGlkcy5kdXBsaWNhdGVkKCkuc3VtKCkpLAogICAgInN0YXR1c19jb3VudHMiOiB7c3RyKGtleSk6IGludCh2YWx1ZSkgZm9yIGtleSwgdmFsdWUgaW4gZGZbIlN0YXR1cyJdLnZhbHVlX2NvdW50cyhkcm9wbmE9RmFsc2UpLml0ZW1zKCl9LAogICAgInN1bXMiOiB7Y29sdW1uOiBtb25leShkZWNpbWFsX3N1bShkZltjb2x1bW5dKSkgZm9yIGNvbHVtbiBpbiBGSU5BTkNJQUx9LAogICAgIm5lZ2F0aXZlX3ByZXZpb3VzX3JldmVudWVfcm93cyI6IGludChuZWdhdGl2ZS5zdW0oKSksCiAgICAibmVnYXRpdmVfcHJldmlvdXNfcmV2ZW51ZV9zdW0iOiBtb25leShkZWNpbWFsX3N1bShkZi5sb2NbbmVnYXRpdmUsICJQcmV2aW91cyBSZXZlbnVlIl0pKSwKICAgICJjcmVhdGVfZGF0ZV9taW4iOiBzdHIoZGF0ZXMubWluKCkuZGF0ZSgpKSBpZiBkYXRlcy5ub3RuYSgpLmFueSgpIGVsc2UgTm9uZSwKICAgICJjcmVhdGVfZGF0ZV9tYXgiOiBzdHIoZGF0ZXMubWF4KCkuZGF0ZSgpKSBpZiBkYXRlcy5ub3RuYSgpLmFueSgpIGVsc2UgTm9uZSwKICAgICJ1bnBhcnNlYWJsZV9jcmVhdGVfZGF0ZXMiOiBpbnQoZGF0ZXMuaXNuYSgpLnN1bSgpKSwKICAgICJoZWFkZXJfY291bnQiOiBpbnQobGVuKGRmLmNvbHVtbnMpKSwKICAgICJoZWFkZXJzX21hdGNoX2V4YWN0X29yZGVyIjogbGlzdChkZi5jb2x1bW5zKSA9PSBFWFBFQ1RFRCwKICAgICJtaXNzaW5nX2hlYWRlcnMiOiBbY29sdW1uIGZvciBjb2x1bW4gaW4gRVhQRUNURUQgaWYgY29sdW1uIG5vdCBpbiBkZi5jb2x1bW5zXSwKICAgICJ1bmV4cGVjdGVkX2hlYWRlcnMiOiBbY29sdW1uIGZvciBjb2x1bW4gaW4gZGYuY29sdW1ucyBpZiBjb2x1bW4gbm90IGluIEVYUEVDVEVEXSwKICAgICJ1bmtleWVkX3N1bXMiOiB7Y29sdW1uOiBtb25leShkZWNpbWFsX3N1bShkZi5sb2Nbfmhhc19pZCwgY29sdW1uXSkpIGZvciBjb2x1bW4gaW4gRklOQU5DSUFMfSwKfQpwcmludChqc29uLmR1bXBzKHJlcG9ydCwgaW5kZW50PTIsIGVuc3VyZV9hc2NpaT1GYWxzZSkpCg==" | sudo base64 -d | sudo tee /root/ygg-private/source_check.py >/dev/null
+             sudo chmod 600 /root/ygg-private/source_check.py
              cd /opt/ygg
-             if [ -n "$(git status --porcelain)" ]; then
-               echo "Repository has uncommitted changes; refusing to deploy."
-               exit 1
-             fi
-             git fetch origin develop
-             git checkout develop
-             git merge --ff-only origin/develop
-             test "$(git rev-parse HEAD)" = "$(git rev-parse origin/develop)"
-            
-             if [ ! -f .env ]; then
-               cp .env.example .env
-               DB_SECRET=$(openssl rand -hex 24)
-               ADMIN_SECRET=$(openssl rand -hex 24)
-               sed -i "s/CHANGE_ME_DATABASE_PASSWORD/$DB_SECRET/g" .env
-               sed -i "s/CHANGE_ME_ADMIN_PASSWORD/$ADMIN_SECRET/" .env
-               printf "%s\n" "$ADMIN_SECRET" | sudo tee /root/ygg-admin-password.txt >/dev/null
-               unset DB_SECRET ADMIN_SECRET
-             fi
-             chmod 600 .env
-             sudo chmod 600 /root/ygg-admin-password.txt
-             sed -i "s/^FRONTEND_PORT=.*/FRONTEND_PORT=13000/" .env
-             sed -i "s/^BACKEND_PORT=.*/BACKEND_PORT=18000/" .env
-             sed -i "s|^CORS_ORIGINS=.*|CORS_ORIGINS=http://127.0.0.1:13000|" .env
-             sed -i "s|^NEXT_PUBLIC_API_URL=.*|NEXT_PUBLIC_API_URL=http://127.0.0.1:18000|" .env
-            
-             docker compose up -d --build
-             HEALTHY=0
-             for attempt in $(seq 1 24); do
-               if curl -fsS http://127.0.0.1:18000/api/health >/dev/null; then
-                 HEALTHY=1
-                 break
-               fi
-               sleep 5
-             done
-             if [ "$HEALTHY" -ne 1 ]; then
-               echo "Backend health check failed."
-               docker compose ps
-               exit 1
-             fi
-             echo "Backend health check passed."
-             echo "=== Compose services ==="
-             docker compose ps
-             echo "=== YGG listening ports ==="
-             ss -tlnp | awk "NR==1 || /:(13000|18000)[[:space:]]/"
-             echo "=== Container memory ==="
-             docker stats --no-stream
-             echo "=== Git status ==="
-             git status --short
+             echo "=== Independent pandas report ==="
+             docker compose run --rm --user root -v /root/ygg-private:/data:ro backend python /data/source_check.py | sudo tee /root/ygg-private/source-report.json
             '
