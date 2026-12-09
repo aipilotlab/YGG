@@ -34,10 +34,25 @@ jobs:
             -o ConnectTimeout=15 \
             -o StrictHostKeyChecking=accept-new \
             "$VPS_USER@$VPS_HOST" \
-            'set -e
-             echo "SSH connection successful."
-             echo "Remote user: $(id -un)"
+            'echo "=== OS ==="
+             cat /etc/os-release
+             echo "=== CPU cores ==="
+             nproc
+             echo "=== Memory ==="
+             free -h
+             echo "=== Root filesystem ==="
+             df -h /
+             echo "=== Docker ==="
              docker --version
              docker compose version
-             docker info --format "Docker server: {{.ServerVersion}}"
+             echo "=== Running containers ==="
+             docker ps
+             echo "=== Selected listening ports ==="
+             ss -tlnp | awk "NR==1 || /:(22|80|443|3000|8000)[[:space:]]/"
+             echo "=== Firewall ==="
+             if command -v ufw >/dev/null 2>&1; then
+               sudo -n ufw status 2>/dev/null || ufw status || true
+             else
+               echo "ufw is not installed"
+             fi
             '
