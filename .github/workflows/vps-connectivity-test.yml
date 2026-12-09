@@ -1,0 +1,41 @@
+name: VPS connectivity test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-vps-connection:
+    runs-on: ubuntu-latest
+
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+
+    steps:
+      - name: Check SSH access and Docker availability
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_PORT" ] || [ -z "$SSHPASS" ]; then
+            echo "One or more required VPS secrets are missing."
+            exit 1
+          fi
+
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sshpass
+
+          sshpass -e ssh \
+            -p "$VPS_PORT" \
+            -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=accept-new \
+            "$VPS_USER@$VPS_HOST" \
+            'set -e
+             echo "SSH connection successful."
+             echo "Remote user: $(id -un)"
+             docker --version
+             docker compose version
+             docker info --format "Docker server: {{.ServerVersion}}"
+            '
