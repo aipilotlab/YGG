@@ -51,7 +51,7 @@ For an internet-facing deployment, put the frontend and backend behind HTTPS and
 
 ## Workbook contract
 
-Only `.xlsx` and `.xlsm` files are accepted. The first worksheet must contain exactly the following headers. Missing, unexpected, empty, or duplicate headers reject the import loudly.
+Only `.xlsx` and `.xlsm` files are accepted. The first worksheet must contain exactly the following 29 headers. Missing, unexpected, empty, or duplicate headers reject the import loudly.
 
 | Source header | Normalized field |
 |---|---|
