@@ -37,7 +37,7 @@ def test_status_and_financial_changes_are_versioned(db_session, batch_factory, t
     assert ("FINANCIAL_CHANGED", "curr_revenue") in change_keys
     assert db_session.scalar(select(func.count(BookingSnapshot.id))) == 2
     stored_revenue = db_session.scalar(select(Booking.curr_revenue))
-    assert str(stored_revenue) == second.quality_report["totals"]["curr_revenue"]
+    assert stored_revenue == Decimal(second.quality_report["totals"]["curr_revenue"])
 
 
 def test_unkeyed_rows_are_kept_separate(db_session, batch_factory, tmp_path):
