@@ -1,4 +1,4 @@
-name: YGG independent source verification
+name: YGG workbook import verification
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  verify-source:
+  verify-import:
     runs-on: ubuntu-latest
 
     env:
@@ -19,7 +19,7 @@ jobs:
       SSHPASS: ${{ secrets.YGG_VPS_PASSWORD }}
 
     steps:
-      - name: Secure workbook and calculate independent totals
+      - name: Import workbook and verify reconciliation
         run: |
           if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_PORT" ] || [ -z "$SSHPASS" ]; then
             echo "One or more required VPS secrets are missing."
@@ -35,20 +35,20 @@ jobs:
             -o StrictHostKeyChecking=accept-new \
             "$VPS_USER@$VPS_HOST" \
             'set -euo pipefail
-             sudo test -f /root/test.xlsx
-             if sudo test -e /root/ygg-private/testdata.xlsx; then
-               echo "Private workbook already exists; refusing to overwrite it."
+             sudo test -f /root/ygg-private/testdata.xlsx
+             sudo test -f /root/ygg-private/source-report.json
+             ADMIN_USERNAME="$(sudo awk -F= '\''$1=="ADMIN_USERNAME"{print substr($0,index($0,"=")+1)}'\'' /opt/ygg/.env)"
+             ADMIN_PASSWORD="$(sudo awk -F= '\''$1=="ADMIN_PASSWORD"{print substr($0,index($0,"=")+1)}'\'' /opt/ygg/.env)"
+             test -n "$ADMIN_USERNAME"
+             test -n "$ADMIN_PASSWORD"
+
+             precheck_status=$(curl -sS -u "$ADMIN_USERNAME:$ADMIN_PASSWORD" -o /tmp/ygg-precheck.json -w "%{http_code}" http://127.0.0.1:18000/api/imports)
+             test "$precheck_status" = "200"
+             sudo cp /tmp/ygg-precheck.json /root/ygg-private/import-batches-precheck.json
+             rm -f /tmp/ygg-precheck.json
+             existing_count=$(sudo python3 -c '\''import json; print(len(json.load(open("/root/ygg-private/import-batches-precheck.json"))))'\'')
+             if [ "$existing_count" != "0" ]; then
+               echo "Import verification refused: existing batches=$existing_count"
                exit 1
              fi
-             sudo mkdir -p /root/ygg-private
-             sudo chmod 700 /root/ygg-private
-             sudo mv /root/test.xlsx /root/ygg-private/testdata.xlsx
-             sudo chmod 600 /root/ygg-private/testdata.xlsx
-             echo "=== Workbook SHA-256 ==="
-             sudo sha256sum /root/ygg-private/testdata.xlsx
-             printf "%s" "aW1wb3J0IGpzb24KZnJvbSBkZWNpbWFsIGltcG9ydCBEZWNpbWFsCgppbXBvcnQgcGFuZGFzIGFzIHBkCgpFWFBFQ1RFRCA9IFsKICAgICJBZ2VuY2llcyBDb3VudHJ5IiwgIkFnZW5jeUlEIiwgIkFnZW5jeSIsICJDcmVhdGVEYXRlIiwgIlN0YXR1cyIsCiAgICAiRW5kU3VwcGxpZXJHcm91cE5hbWUiLCAiQ29tcGFueSIsICJCdXNpbmVzcyBOYXR1cmUgR3JvdXAiLCAiQm9va2luZ3NJRCIsCiAgICAiU3VwcGxpZXIiLCAiQWdlbmN5IENpdHkiLCAiU2FsZXNNYW5hZ2VyIiwgIlBheCBOYXRpb25hbGl0eSIsCiAgICAiRW5kU3VwcGxpZXJDbGFzc2lmaWNhdGlvbiIsICJIb3RlbF9Db3VudHJ5IiwgIkhvdGVsIENpdHkiLCAiSG90ZWwgSUQiLAogICAgIkhvdGVsIE5hbWUiLCAiU3RhcnMiLCAiUHJldmlvdXMgVHVybm92ZXIiLCAiQ3VycmVudCBUdXJub3ZlciIsCiAgICAiUHJldmlvdXMgUmV2ZW51ZSIsICJDdXJyZW50IFJldmVudWUiLCAiUHJldmlvdXMgJSBDWEwiLCAiQ3VycmVudCAlIENYTCIsCiAgICAiUHJldmlvdXMgUm9vbU5pZ2h0IiwgIkN1cnJlbnQgUm9vbU5pZ2h0IiwgIlByZXZpb3VzIE1VIiwgIkN1cnJlbnQgTVUiLApdCkZJTkFOQ0lBTCA9IFsKICAgICJQcmV2aW91cyBUdXJub3ZlciIsICJDdXJyZW50IFR1cm5vdmVyIiwgIlByZXZpb3VzIFJldmVudWUiLAogICAgIkN1cnJlbnQgUmV2ZW51ZSIsICJQcmV2aW91cyBSb29tTmlnaHQiLCAiQ3VycmVudCBSb29tTmlnaHQiLApdCgpkZWYgZGVjaW1hbF9zdW0oc2VyaWVzKToKICAgIHJldHVybiBzdW0oKERlY2ltYWwoc3RyKHZhbHVlKSkgZm9yIHZhbHVlIGluIHNlcmllcyBpZiBwZC5ub3RuYSh2YWx1ZSkpLCBEZWNpbWFsKDApKQoKZGVmIG1vbmV5KHZhbHVlKToKICAgIHJldHVybiBmInt2YWx1ZTouMmZ9IgoKZGYgPSBwZC5yZWFkX2V4Y2VsKCIvZGF0YS90ZXN0ZGF0YS54bHN4Iiwgc2hlZXRfbmFtZT0wLCBlbmdpbmU9Im9wZW5weXhsIikKaWRfdGV4dCA9IGRmWyJCb29raW5nc0lEIl0uYXN0eXBlKCJzdHJpbmciKS5zdHIuc3RyaXAoKQpoYXNfaWQgPSBpZF90ZXh0Lm5vdG5hKCkgJiBpZF90ZXh0Lm5lKCIiKQppZHMgPSBpZF90ZXh0W2hhc19pZF0KZGF0ZXMgPSBwZC50b19kYXRldGltZShkZlsiQ3JlYXRlRGF0ZSJdLCBkYXlmaXJzdD1UcnVlLCBlcnJvcnM9ImNvZXJjZSIpCnByZXZpb3VzX3JldmVudWUgPSBwZC50b19udW1lcmljKGRmWyJQcmV2aW91cyBSZXZlbnVlIl0sIGVycm9ycz0iY29lcmNlIikKbmVnYXRpdmUgPSBwcmV2aW91c19yZXZlbnVlIDwgMApyZXBvcnQgPSB7CiAgICAidG90YWxfZGF0YV9yb3dzIjogaW50KGxlbihkZikpLAogICAgInJvd3Nfd2l0aF9ib29raW5nc19pZCI6IGludChoYXNfaWQuc3VtKCkpLAogICAgInJvd3Nfd2l0aG91dF9ib29raW5nc19pZCI6IGludCgofmhhc19pZCkuc3VtKCkpLAogICAgImRpc3RpbmN0X2Jvb2tpbmdzX2lkIjogaW50KGlkcy5udW5pcXVlKCkpLAogICAgImR1cGxpY2F0ZV9ib29raW5nc19pZF92YWx1ZXMiOiBpbnQoaWRzW2lkcy5kdXBsaWNhdGVkKGtlZXA9RmFsc2UpXS5udW5pcXVlKCkpLAogICAgImR1cGxpY2F0ZV9ib29raW5nc19pZF9leHRyYV9yb3dzIjogaW50KGlkcy5kdXBsaWNhdGVkKCkuc3VtKCkpLAogICAgInN0YXR1c19jb3VudHMiOiB7c3RyKGtleSk6IGludCh2YWx1ZSkgZm9yIGtleSwgdmFsdWUgaW4gZGZbIlN0YXR1cyJdLnZhbHVlX2NvdW50cyhkcm9wbmE9RmFsc2UpLml0ZW1zKCl9LAogICAgInN1bXMiOiB7Y29sdW1uOiBtb25leShkZWNpbWFsX3N1bShkZltjb2x1bW5dKSkgZm9yIGNvbHVtbiBpbiBGSU5BTkNJQUx9LAogICAgIm5lZ2F0aXZlX3ByZXZpb3VzX3JldmVudWVfcm93cyI6IGludChuZWdhdGl2ZS5zdW0oKSksCiAgICAibmVnYXRpdmVfcHJldmlvdXNfcmV2ZW51ZV9zdW0iOiBtb25leShkZWNpbWFsX3N1bShkZi5sb2NbbmVnYXRpdmUsICJQcmV2aW91cyBSZXZlbnVlIl0pKSwKICAgICJjcmVhdGVfZGF0ZV9taW4iOiBzdHIoZGF0ZXMubWluKCkuZGF0ZSgpKSBpZiBkYXRlcy5ub3RuYSgpLmFueSgpIGVsc2UgTm9uZSwKICAgICJjcmVhdGVfZGF0ZV9tYXgiOiBzdHIoZGF0ZXMubWF4KCkuZGF0ZSgpKSBpZiBkYXRlcy5ub3RuYSgpLmFueSgpIGVsc2UgTm9uZSwKICAgICJ1bnBhcnNlYWJsZV9jcmVhdGVfZGF0ZXMiOiBpbnQoZGF0ZXMuaXNuYSgpLnN1bSgpKSwKICAgICJoZWFkZXJfY291bnQiOiBpbnQobGVuKGRmLmNvbHVtbnMpKSwKICAgICJoZWFkZXJzX21hdGNoX2V4YWN0X29yZGVyIjogbGlzdChkZi5jb2x1bW5zKSA9PSBFWFBFQ1RFRCwKICAgICJtaXNzaW5nX2hlYWRlcnMiOiBbY29sdW1uIGZvciBjb2x1bW4gaW4gRVhQRUNURUQgaWYgY29sdW1uIG5vdCBpbiBkZi5jb2x1bW5zXSwKICAgICJ1bmV4cGVjdGVkX2hlYWRlcnMiOiBbY29sdW1uIGZvciBjb2x1bW4gaW4gZGYuY29sdW1ucyBpZiBjb2x1bW4gbm90IGluIEVYUEVDVEVEXSwKICAgICJ1bmtleWVkX3N1bXMiOiB7Y29sdW1uOiBtb25leShkZWNpbWFsX3N1bShkZi5sb2Nbfmhhc19pZCwgY29sdW1uXSkpIGZvciBjb2x1bW4gaW4gRklOQU5DSUFMfSwKfQpwcmludChqc29uLmR1bXBzKHJlcG9ydCwgaW5kZW50PTIsIGVuc3VyZV9hc2NpaT1GYWxzZSkpCg==" | sudo base64 -d | sudo tee /root/ygg-private/source_check.py >/dev/null
-             sudo chmod 600 /root/ygg-private/source_check.py
-             cd /opt/ygg
-             echo "=== Independent pandas report ==="
-             docker compose run --rm --user root -v /root/ygg-private:/data:ro backend python /data/source_check.py | sudo tee /root/ygg-private/source-report.json
-            '
+
