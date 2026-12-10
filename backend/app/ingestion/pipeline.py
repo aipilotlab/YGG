@@ -18,6 +18,7 @@ SUCCESS_STATUSES = ("COMPLETE", "COMPLETE_WITH_ERRORS")
 
 def process_import(db: Session, batch: ImportBatch) -> ImportBatch:
     batch.status = "PROCESSING"
+    batch.error_message = None
     batch.started_at = datetime.now(timezone.utc)
     db.commit()
 
