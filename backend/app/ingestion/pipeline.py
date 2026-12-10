@@ -54,6 +54,11 @@ def process_import(db: Session, batch: ImportBatch) -> ImportBatch:
         dates = [row["create_date"] for row in accepted if row["create_date"]]
         batch.snapshot_min_date = min(dates) if dates else None
         batch.snapshot_max_date = max(dates) if dates else None
+
+        # Snapshots reference these raw-row UUIDs. Flush explicitly so large
+        # insert batches cannot reach PostgreSQL ahead of their raw rows.
+        db.flush()
+
         previous_batch = db.scalar(
             select(ImportBatch)
             .where(
@@ -116,7 +121,10 @@ def process_import(db: Session, batch: ImportBatch) -> ImportBatch:
         failed_batch = db.get(ImportBatch, batch.id)
         if failed_batch is not None:
             failed_batch.status = "FAILED"
-            failed_batch.error_message = f"{type(exc).__name__}: {exc}"
+            failed_batch.error_message = (
+                f"{type(exc).__name__}: Import processing failed; "
+                "workbook values are omitted from this error"
+            )
             failed_batch.completed_at = datetime.now(timezone.utc)
             failed_batch.quality_report = {
                 "status": "FAILED",
@@ -134,5 +142,5 @@ def process_import(db: Session, batch: ImportBatch) -> ImportBatch:
                 )
             )
             db.commit()
-        logger.exception("Import %s failed", batch.id)
+        logger.error("Import %s failed with %s", batch.id, type(exc).__name__)
         raise

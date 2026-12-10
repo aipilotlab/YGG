@@ -3,7 +3,7 @@ from io import BytesIO
 import pandas as pd
 from sqlalchemy import func, select
 
-from app.models.core import ImportBatch
+from app.models.core import Booking, BookingSnapshot, ImportBatch, RawRow
 from tests.helpers import sample_row
 
 
@@ -29,6 +29,44 @@ def test_exact_reupload_is_rejected(client, auth_headers, db_session):
     assert second.status_code == 409
     assert second.json()["detail"]["existing_batch_id"] == first.json()["batch_id"]
     assert db_session.scalar(select(func.count(ImportBatch.id))) == 1
+
+
+def test_large_import_persists_raw_rows_before_snapshots(client, auth_headers, db_session):
+    rows = [sample_row(f"B-LARGE-{index}") for index in range(1001)]
+    content = workbook_bytes(rows)
+    response = client.post(
+        "/api/imports",
+        files={"file": ("large.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201, response.text
+    assert db_session.scalar(select(func.count(Booking.id))) == 1001
+    assert db_session.scalar(select(func.count(RawRow.id))) == 1001
+    assert db_session.scalar(select(func.count(BookingSnapshot.id))) == 1001
+
+
+def test_failed_import_omits_workbook_values_from_errors(
+    client, auth_headers, db_session, monkeypatch
+):
+    def fail_with_sensitive_value(*args):
+        raise ValueError("private-workbook-cell-value")
+
+    monkeypatch.setattr("app.ingestion.pipeline.reconcile_rows", fail_with_sensitive_value)
+    content = workbook_bytes([sample_row("B-SAFE-ERROR")])
+    response = client.post(
+        "/api/imports",
+        files={"file": ("failure.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 500
+    batch = db_session.scalar(select(ImportBatch))
+    assert batch.status == "FAILED"
+    assert "ValueError" in batch.error_message
+    assert "private-workbook-cell-value" not in batch.error_message
+    assert "private-workbook-cell-value" not in batch.quality_report["error"]
+    assert db_session.scalar(select(func.count(RawRow.id))) == 0
 
 
 def test_invalid_structure_preserves_file_and_failed_batch(client, auth_headers, db_session):

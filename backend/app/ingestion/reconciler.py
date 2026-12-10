@@ -101,6 +101,7 @@ def reconcile_rows(
         "unkeyed_bookings_created": 0,
     }
     seen_booking_ids: set[uuid.UUID] = set()
+    pending_snapshots: list[BookingSnapshot] = []
 
     for row in accepted:
         booking = existing.get(row["bookings_id"]) if row["bookings_id"] else None
@@ -145,7 +146,7 @@ def reconcile_rows(
         booking.missing_snapshot_count = 0
         booking.is_potentially_disappeared = False
         seen_booking_ids.add(booking.id)
-        db.add(
+        pending_snapshots.append(
             BookingSnapshot(
                 id=uuid.uuid4(),
                 batch_id=batch.id,
@@ -165,6 +166,9 @@ def reconcile_rows(
         )
         counters["snapshots_created"] += 1
 
+    # Persist parent bookings before snapshots that reference their UUIDs.
+    db.flush()
+    db.add_all(pending_snapshots)
     db.flush()
     return counters, seen_booking_ids
 
