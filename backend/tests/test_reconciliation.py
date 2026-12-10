@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import func, select
 
@@ -107,7 +108,7 @@ def test_money_totals_round_once_after_summing_source_precision(
     # Raw sum is 0.017166 -> 0.02; independently rounding each row would total 0.03.
     assert batch.quality_report["totals"]["prev_turnover"] == "0.02"
     stored_total = db_session.scalar(select(func.sum(Booking.prev_turnover)))
-    assert str(stored_total) == "0.017166"
+    assert stored_total == Decimal("0.017166")
 
 
 def test_money_changes_use_cent_comparison_but_preserve_raw_values(
@@ -144,5 +145,5 @@ def test_money_changes_use_cent_comparison_but_preserve_raw_values(
         )
     ).all()
     assert len(changes) == 1
-    assert changes[0].old_value == "120.004"
-    assert changes[0].new_value == "120.014"
+    assert Decimal(changes[0].old_value) == Decimal("120.004")
+    assert Decimal(changes[0].new_value) == Decimal("120.014")
