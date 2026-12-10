@@ -2,6 +2,8 @@ name: YGG Money Rule A deployment and verification
 
 on:
   workflow_dispatch:
+  push:
+    branches: [develop]
 
 permissions:
   contents: read
