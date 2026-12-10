@@ -14,7 +14,7 @@ from app.ingestion.financial import parse_money, parse_percent
         ("12,5", Decimal("12.50")),
         ("(€250,00)", Decimal("-250.00")),
         ("€1 000,00-", Decimal("-1000.00")),
-        (-42.105, Decimal("-42.11")),
+        (-42.105, Decimal("-42.105")),
         (None, None),
         ("N/A", None),
     ],

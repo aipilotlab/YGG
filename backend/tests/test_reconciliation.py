@@ -91,3 +91,58 @@ def test_shrinking_coverage_skips_disappearance_classification():
     )
     assert valid is False
     assert reason == "current_snapshot_does_not_cover_previous_ytd_period"
+
+
+def test_money_totals_round_once_after_summing_source_precision(
+    db_session, batch_factory, tmp_path
+):
+    source_values = ["0.006", "0.0061", "0.00006", "0.000006", "0.005"]
+    rows = [
+        sample_row(f"B-{index}", **{"Previous Turnover": value})
+        for index, value in enumerate(source_values)
+    ]
+
+    batch = import_rows(db_session, batch_factory, tmp_path / "precision.xlsx", rows)
+
+    # Raw sum is 0.017166 -> 0.02; independently rounding each row would total 0.03.
+    assert batch.quality_report["totals"]["prev_turnover"] == "0.02"
+    stored_total = db_session.scalar(select(func.sum(Booking.prev_turnover)))
+    assert str(stored_total) == "0.017166"
+
+
+def test_money_changes_use_cent_comparison_but_preserve_raw_values(
+    db_session, batch_factory, tmp_path
+):
+    import_rows(
+        db_session,
+        batch_factory,
+        tmp_path / "initial.xlsx",
+        [sample_row("B-1", **{"Current Revenue": "120.001"})],
+    )
+    second = import_rows(
+        db_session,
+        batch_factory,
+        tmp_path / "same-cent.xlsx",
+        [sample_row("B-1", **{"Current Revenue": "120.004"})],
+    )
+    third = import_rows(
+        db_session,
+        batch_factory,
+        tmp_path / "next-cent.xlsx",
+        [sample_row("B-1", **{"Current Revenue": "120.014"})],
+    )
+
+    assert second.unchanged_bookings == 1
+    assert db_session.scalar(
+        select(func.count(BookingChange.id)).where(BookingChange.batch_id == second.id)
+    ) == 0
+    changes = db_session.scalars(
+        select(BookingChange).where(
+            BookingChange.batch_id == third.id,
+            BookingChange.change_type == "FINANCIAL_CHANGED",
+            BookingChange.field_name == "curr_revenue",
+        )
+    ).all()
+    assert len(changes) == 1
+    assert changes[0].old_value == "120.004"
+    assert changes[0].new_value == "120.014"

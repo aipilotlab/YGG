@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from sqlalchemy import select
@@ -36,6 +36,15 @@ def _json_safe_row(row: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _financial_values_differ(field: str, old_value: Any, new_value: Any) -> bool:
+    if field in MONEY_FIELDS and old_value is not None and new_value is not None:
+        cents = Decimal("0.01")
+        old_cents = old_value.quantize(cents, rounding=ROUND_HALF_UP)
+        new_cents = new_value.quantize(cents, rounding=ROUND_HALF_UP)
+        return old_cents != new_cents
+    return old_value != new_value
+
+
 def detect_booking_changes(booking: Booking, row: dict[str, Any]) -> list[dict[str, Any]]:
     changes: list[dict[str, Any]] = []
     if booking.current_status != row["status"]:
@@ -50,7 +59,7 @@ def detect_booking_changes(booking: Booking, row: dict[str, Any]) -> list[dict[s
     for field in FINANCIAL_FIELDS:
         old_value = getattr(booking, field)
         new_value = row[field]
-        if old_value != new_value:
+        if _financial_values_differ(field, old_value, new_value):
             changes.append(
                 {
                     "change_type": "FINANCIAL_CHANGED",

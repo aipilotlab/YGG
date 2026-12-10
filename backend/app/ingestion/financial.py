@@ -80,8 +80,8 @@ def parse_decimal(value: Any) -> Decimal | None:
 
 
 def parse_money(value: Any) -> Decimal | None:
-    parsed = parse_decimal(value)
-    return parsed.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if parsed is not None else None
+    """Preserve source precision; money is rounded only at comparison/output boundaries."""
+    return parse_decimal(value)
 
 
 def parse_percent(value: Any) -> Decimal | None:

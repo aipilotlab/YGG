@@ -1,5 +1,5 @@
 from collections import Counter
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from app.ingestion.columns import MONEY_FIELDS, ROOM_NIGHT_FIELDS
@@ -26,9 +26,10 @@ def build_quality_report(
     dates = [row["create_date"] for row in accepted if row.get("create_date")]
     statuses = Counter(row["status"] for row in accepted if row.get("status"))
     totals = {
-        field: str(_sum(accepted, field))
-        for field in (*MONEY_FIELDS, *ROOM_NIGHT_FIELDS)
+        field: str(_sum(accepted, field).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        for field in MONEY_FIELDS
     }
+    totals.update({field: str(_sum(accepted, field)) for field in ROOM_NIGHT_FIELDS})
     return {
         "rows_received": len(rows),
         "raw_rows_preserved": len(rows),
